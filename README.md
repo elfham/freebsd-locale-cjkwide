@@ -128,3 +128,7 @@ libc の `wcwidth()` を使わず、独自に文字幅を決めるアプリに�
 ## 関連
 
 - [locale-eaw](https://github.com/hamano/locale-eaw): Linux 向けの、East Asian Width を調整した locale。このプロジェクトとは別の実装です。
+
+## ライセンス
+
+[BSD-2-Clause](LICENSE)
