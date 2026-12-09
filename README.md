@@ -73,10 +73,31 @@ done
 
 | 更新したもの | 実行するコマンド |
 |---|---|
-| FreeBSD | `make clean all test` の後に `sudo make install` |
+| FreeBSD、Perl | `make test` の後に `sudo make install` |
 | libX11 | `sudo make install-x11` |
 
-FreeBSD の更新後に `clean` を省くと、古い locale のままになることがあります。
+インストールした `LC_CTYPE` は、FreeBSD を更新しても古いまま残ります。
+文字分類や大文字・小文字の変換が新しい `C.UTF-8` とずれるので、作り直してください。
+`make` は、`C.UTF-8` の内容か Perl の Unicode のバージョンが変わったときだけ変換し直します。
+
+インストール済みのものが古くなっていないかは、次で確かめられます。
+
+```sh
+make check-installed
+```
+
+古ければ、理由を表示して失敗します。root 権限は不要です。
+`freebsd-update install` の後に実行するか、定期的に実行するとよいでしょう。
+たとえば自分の crontab に次の行を足すと、古いときだけメールが届きます
+(パスはこのリポジトリの場所に合わせてください)。
+
+```
+0 9 * * * make -s -C /path/to/freebsd-locale-cjkwide check-installed
+```
+
+`check-installed` は確認のために `build/` を作り直すことがあるので、
+root ではなく、リポジトリの持ち主として実行してください。
+
 libX11 の更新では、登録した locale 名が消えることがあります。
 
 ## アンインストール
@@ -96,11 +117,13 @@ sudo make deinstall
 
 - 私用領域 (PUA) も 2 になります。Nerd Fonts や Powerline のアイコンも 2 桁扱いです。
 - 結合文字は 0 のままです。
+- U+00AD (SOFT HYPHEN) は Ambiguous ですが、`C.UTF-8` で表示できない文字 (幅 -1)
+  なので変わりません。vim の `ambiwidth=double` などでは 2 になるため、結果が異なります。
 - どの文字が Ambiguous かは、実行した Perl の Unicode データに従います。
 
 LC_CTYPE の形式は libc の内部仕様なので、想定と違うファイルは変換せずにエラーにします。
 
-詳しくは[設計文書](docs/superpowers/specs/2026-12-09-cjkwide-locale-design.md)を参照してください。
+詳しくは[設計文書](docs/design.md)を参照してください。
 
 ## 困ったとき
 

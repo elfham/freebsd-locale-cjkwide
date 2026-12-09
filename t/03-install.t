@@ -12,6 +12,9 @@ use FindBin;
 delete @ENV{qw(MAKEFLAGS MAKELEVEL BUILDDIR LOCALEDIR X11ALIAS)};
 
 my $top = "$FindBin::Bin/..";
+# Set by "make test"; a relative path is relative to the top directory.
+my $build = $ENV{CJKWIDE_BUILD} // 'build';
+$build = "$top/$build" if $build !~ m{^/};
 my @langs = qw(ja_JP ko_KR zh_CN zh_TW zh_HK);
 my @dirs = map { "$_.UTF-8\@cjkwide" } 'C', @langs;
 my @aliases = map { ("$_.UTF-8\@cjkwide\t$_.UTF-8",
@@ -47,7 +50,7 @@ sub fresh {
 sub run_make {
 	my ($target, $quiet) = @_;
 	my $rc = system("make -C '$top' '$target' DESTDIR='$dest' " .
-	    ">'$dest/log' 2>&1");
+	    "BUILDDIR='$build' >'$dest/log' 2>&1");
 	diag slurp("$dest/log") if $rc && !$quiet;
 	return $rc;
 }
@@ -62,8 +65,8 @@ subtest 'install' => sub {
 	is run_make('install'), 0, 'succeeds';
 	ok -d "$loc/$_", $_ for @dirs;
 	is compare("$loc/$dirs[0]/LC_CTYPE",
-	    "$top/build/locale/$dirs[0]/LC_CTYPE"), 0, 'LC_CTYPE matches';
-	for my $link (glob "$top/build/locale/*/*") {
+	    "$build/locale/$dirs[0]/LC_CTYPE"), 0, 'LC_CTYPE matches';
+	for my $link (glob "$build/locale/*/*") {
 		next unless -l $link;
 		my ($name) = $link =~ m{([^/]+/[^/]+)$};
 		is readlink "$loc/$name", readlink $link, $name;
@@ -84,6 +87,19 @@ subtest 'deinstall' => sub {
 	    'original locale remains';
 	is slurp($alias), $sample, 'X11 is untouched';
 	is run_make('deinstall'), 0, 'succeeds twice';
+};
+
+subtest 'check-installed' => sub {
+	fresh();
+	isnt run_make('check-installed', 1), 0, 'fails before install';
+	like slurp("$dest/log"), qr/LC_CTYPE: not installed/, 'says why';
+	run_make('install');
+	is run_make('check-installed'), 0, 'succeeds after install';
+	my $file = "$loc/C.UTF-8\@cjkwide/LC_CTYPE";
+	chmod 0644, $file;
+	spew($file, "old\n");
+	isnt run_make('check-installed', 1), 0, 'fails when out of date';
+	like slurp("$dest/log"), qr/LC_CTYPE: out of date/, 'says why';
 };
 
 subtest 'deinstall keeps foreign file' => sub {

@@ -4,10 +4,11 @@
 #	make test		check the result; needs no privileges
 #	make install		add the locales to /usr/share/locale
 #	make deinstall		remove them
+#	make check-installed	fail if the installed locales are out of date
 #	make install-x11	make Xlib accept the locale names
 #	make deinstall-x11	undo that
 #
-# After an OS update: make clean all test install
+# After an OS or Perl update: make test install
 
 PERL?=		perl
 PROVE?=		prove
@@ -39,9 +40,22 @@ OWNER=		-o root -g wheel
 # "make clean all" must also work with -j.
 .NOTPARALLEL:
 .PHONY: all check-src links test testroot clean \
-	check-dest install deinstall install-x11 deinstall-x11
+	check-dest install deinstall check-installed install-x11 deinstall-x11
 
 all: ${CTYPE} links
+
+# The output depends on the contents of ${SRC} and on the Unicode data of
+# Perl, and an update keeps neither in step with the file times.  Rebuild
+# whenever this key differs from the one recorded at the last build.
+KEYFILE=	${BUILDDIR}/key
+KEY!=		{ sha256 -q '${SRC}' 2>/dev/null; \
+		    ${PERL} -MUnicode::UCD \
+		    -e 'print Unicode::UCD::UnicodeVersion()' 2>/dev/null; } | \
+		    xargs
+OLDKEY!=	cat '${KEYFILE}' 2>/dev/null || true
+.if "${KEY}" != "${OLDKEY}"
+.PHONY: ${CTYPE}
+.endif
 
 check-src:
 .for l in ${LANGS}
@@ -54,6 +68,7 @@ check-src:
 ${CTYPE}: ${SRC} mkcjkwide.pl
 	@mkdir -p '${OUT}/${BASE}'
 	${PERL} mkcjkwide.pl '${SRC}' '${CTYPE}'
+	@echo '${KEY}' > '${KEYFILE}'
 
 links: check-src
 .for l in ${LANGS}
@@ -78,7 +93,7 @@ ${BUILDDIR}/ctypedump: t/ctypedump.c
 	${CC} -Wall -Wextra -O2 -o ${.TARGET} t/ctypedump.c
 
 test: testroot ${BUILDDIR}/ctypedump
-	${PROVE} t/
+	CJKWIDE_BUILD='${BUILDDIR}' ${PROVE} t/
 
 # Writing through a symlink would damage the locale it points to.
 check-dest:
@@ -108,6 +123,14 @@ deinstall: check-dest
 .endfor
 	rm -f "${DEST}/${BASE}/LC_CTYPE"
 	@rmdir "${DEST}/${BASE}" 2>/dev/null || true
+
+# An OS update changes C.UTF-8 but leaves the installed copy as it was.
+check-installed: ${CTYPE}
+	@test -f "${DEST}/${BASE}/LC_CTYPE" || \
+	    { echo "${DEST}/${BASE}/LC_CTYPE: not installed" >&2; exit 1; }
+	@cmp -s '${CTYPE}' "${DEST}/${BASE}/LC_CTYPE" || \
+	    { echo "${DEST}/${BASE}/LC_CTYPE: out of date;" \
+	    'run "make install"' >&2; exit 1; }
 
 # locale.alias belongs to the libX11 package: repeat after upgrading it.
 install-x11:

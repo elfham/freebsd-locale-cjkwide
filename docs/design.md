@@ -96,16 +96,26 @@ FreeBSD の make(1) 用。`DESTDIR` に対応する。
 
 | ターゲット | 内容 |
 |---|---|
-| `all` (既定) | 作業ディレクトリの `build/` に locale 一式を生成 |
-| `test` | `build/` を検証。root 不要 |
+| `all` (既定) | `BUILDDIR` (既定は `build/`) に locale 一式を生成 |
+| `test` | `BUILDDIR` を検証。root 不要 |
 | `install` | 上の 6 ディレクトリを `/usr/share/locale` に追加 |
 | `deinstall` | `install` が追加したファイルと symlink、空になったディレクトリだけを削除 |
+| `check-installed` | インストール済みの `LC_CTYPE` が、いまの `C.UTF-8` から作ったものと同じか確認。root 不要 |
 | `install-x11` | Xlib の別名を追記 |
 | `deinstall-x11` | 追記した別名だけを削除 |
-| `clean` | `build/` を削除 |
+| `clean` | `BUILDDIR` を削除 |
 
 `install` と `deinstall` は X11 のファイルに触れない。
-OS 更新で C.UTF-8 が変わったら `make clean all test install` で作り直す。
+
+### 作り直しの判定
+
+出力は `C.UTF-8` の内容と Perl の Unicode データで決まるが、OS や Perl を更新しても
+ファイルの時刻がそれに沿って新しくなるとは限らない。そこで、`C.UTF-8` の SHA-256 と
+Perl の Unicode の版を組にしたキーを `BUILDDIR/key` に記録し、make のたびに比べる。
+異なれば変換し直す。そのため OS の更新後も `clean` は要らず、`make test install` でよい。
+
+インストール済みの `LC_CTYPE` は OS を更新しても古いまま残り、文字分類が新しい `C.UTF-8` と
+ずれる。`check-installed` で `cmp` して、古ければ失敗させる。
 
 ## X11
 
@@ -129,8 +139,9 @@ libX11 パッケージのファイルなので、更新で追記が消える可�
 
 ## テスト
 
-`PATH_LOCALE` で `build/` を読み、小さな C プログラムで次を調べる。言語別 locale の
+`PATH_LOCALE` で `BUILDDIR` を読み、小さな C プログラムで次を調べる。言語別 locale の
 symlink 先も解決できるよう、テスト用の木には元の locale への symlink も置く。
+`BUILDDIR` は `make test` が環境変数 `CJKWIDE_BUILD` でテストに渡す。
 
 1. **全コードポイント:** U+0000..10FFFF で `C.UTF-8` と比較する。規則の対象は幅 1 から 2 に
    変わり、ほかは幅が同じ。`iswctype()` の 12 分類と `towlower()`/`towupper()` は全文字で同じ。
@@ -141,6 +152,8 @@ symlink 先も解決できるよう、テスト用の木には元の locale へ�
 4. **異常系:** マジックの破損、途中で切れたファイルなどで変換が失敗し、出力が残らない。
 5. **install / deinstall:** 一時 `DESTDIR` で、追加と削除の結果を確認する。X11 の別名は
    コピーした `locale.alias` で、重複しないことと元に戻ることを確認する。
+6. **作り直し:** キーが同じなら変換せず、変われば変換し直してキーを更新する。
+7. **check-installed:** 未インストールと、古いものがインストールされている場合に失敗する。
 
 ## 対象外
 

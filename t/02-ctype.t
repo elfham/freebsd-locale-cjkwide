@@ -10,7 +10,9 @@ use FindBin;
 delete @ENV{qw(MAKEFLAGS MAKELEVEL BUILDDIR LOCALEDIR X11ALIAS)};
 
 my $top = "$FindBin::Bin/..";
-my $build = "$top/build";
+# Set by "make test"; a relative path is relative to the top directory.
+my $build = $ENV{CJKWIDE_BUILD} // 'build';
+$build = "$top/$build" if $build !~ m{^/};
 my @langs = qw(ja_JP ko_KR zh_CN zh_TW zh_HK);
 
 -x "$build/ctypedump" or BAIL_OUT('not built: run "make test"');
@@ -21,7 +23,7 @@ sub ctypedump {
 	local $ENV{PATH_LOCALE} = "$build/testroot";
 	open my $fh, '-|', @cmd or die "@cmd: $!";
 	chomp(my @lines = <$fh>);
-	close $fh;
+	close $fh or fail("@_: ctypedump exited with " . ($? >> 8));
 	return @lines;
 }
 
@@ -67,6 +69,28 @@ for my $lang (@langs) {
 	is readlink "$dir/$_", "../$lang.UTF-8/$_", "$lang $_ link"
 	    for qw(LC_COLLATE LC_MESSAGES LC_MONETARY LC_NUMERIC LC_TIME);
 }
+
+subtest 'rebuild after an update' => sub {
+	my $tmp = tempdir(CLEANUP => 1);
+	my $make = "make -C '$top' all BUILDDIR='$tmp/build' >'$tmp/log' 2>&1";
+	my $log = sub {
+		open my $fh, '<', "$tmp/log" or die;
+		return join '', <$fh>;
+	};
+	is system($make), 0, 'first build succeeds';
+	like $log->(), qr/mkcjkwide\.pl/, 'converts';
+	is system($make), 0, 'second build succeeds';
+	unlike $log->(), qr/mkcjkwide\.pl/, 'does not convert again';
+
+	# As if C.UTF-8 or Perl had changed since the last build.
+	open my $fh, '>', "$tmp/build/key" or die;
+	print $fh "stale\n";
+	close $fh or die;
+	is system($make), 0, 'build after the change succeeds';
+	like $log->(), qr/mkcjkwide\.pl/, 'converts again';
+	open $fh, '<', "$tmp/build/key" or die;
+	isnt scalar <$fh>, "stale\n", 'records the new key';
+};
 
 subtest 'missing source locale' => sub {
 	my $tmp = tempdir(CLEANUP => 1);
