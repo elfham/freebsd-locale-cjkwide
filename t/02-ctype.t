@@ -90,6 +90,24 @@ subtest 'rebuild after an update' => sub {
 	like $log->(), qr/mkcjkwide\.pl/, 'converts again';
 	open $fh, '<', "$tmp/build/key" or die;
 	isnt scalar <$fh>, "stale\n", 'records the new key';
+	close $fh;
+
+	# As under cron, where perl is not in PATH.
+	isnt system("$make PERL=/nonexistent/perl"), 0, 'fails without perl';
+	like $log->(), qr/cannot run it to get the Unicode version/,
+	    'says why';
+	unlike $log->(), qr/mkcjkwide\.pl/, 'does not try to convert';
+
+	# Root must not take over a build owned by someone else.  UID=0
+	# only pretends; the directory is owned by the one running the test.
+	SKIP: {
+		skip 'running as root', 2 if $> == 0;
+		open $fh, '>', "$tmp/build/key" or die;
+		print $fh "stale\n";
+		close $fh or die;
+		isnt system("$make UID=0"), 0, 'root refuses to rebuild';
+		like $log->(), qr/run "make" as the owner/, 'says why';
+	}
 };
 
 subtest 'missing source locale' => sub {

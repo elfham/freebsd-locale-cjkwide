@@ -13,6 +13,7 @@
 PERL?=		perl
 PROVE?=		prove
 CC?=		cc
+SHA256?=	/sbin/sha256
 
 # Where to read the original locales.
 LOCALEDIR?=	/usr/share/locale
@@ -39,23 +40,32 @@ OWNER=		-o root -g wheel
 .MAIN: all
 # "make clean all" must also work with -j.
 .NOTPARALLEL:
-.PHONY: all check-src links test testroot clean \
+.PHONY: all check-key check-src links test testroot clean \
 	check-dest install deinstall check-installed install-x11 deinstall-x11
 
-all: ${CTYPE} links
+all: check-key ${CTYPE} links
 
 # The output depends on the contents of ${SRC} and on the Unicode data of
 # Perl, and an update keeps neither in step with the file times.  Rebuild
 # whenever this key differs from the one recorded at the last build.
 KEYFILE=	${BUILDDIR}/key
-KEY!=		{ sha256 -q '${SRC}' 2>/dev/null; \
-		    ${PERL} -MUnicode::UCD \
-		    -e 'print Unicode::UCD::UnicodeVersion()' 2>/dev/null; } | \
-		    xargs
+SRCSUM!=	${SHA256} -q '${SRC}' 2>/dev/null || true
+UCDVER!=	${PERL} -MUnicode::UCD \
+		    -e 'print Unicode::UCD::UnicodeVersion()' 2>/dev/null || true
+KEY=		${SRCSUM} ${UCDVER}
 OLDKEY!=	cat '${KEYFILE}' 2>/dev/null || true
-.if "${KEY}" != "${OLDKEY}"
+.if !empty(SRCSUM) && !empty(UCDVER) && "${KEY}" != "${OLDKEY}"
 .PHONY: ${CTYPE}
 .endif
+
+# Without the key the rebuild could not be judged; say why instead of
+# guessing.  Not a parse-time error so that clean and deinstall still work.
+check-key:
+	@test -n '${SRCSUM}' || \
+	    { echo '${SRC}: cannot compute its SHA-256' >&2; exit 1; }
+	@test -n '${UCDVER}' || \
+	    { echo '${PERL}: cannot run it to get the Unicode version' \
+	    '(is it in PATH?)' >&2; exit 1; }
 
 check-src:
 .for l in ${LANGS}
@@ -66,6 +76,12 @@ check-src:
 .endfor
 
 ${CTYPE}: ${SRC} mkcjkwide.pl
+.if ${UID} == 0
+# A build by root would leave files its owner can no longer update.
+	@test "$$(stat -f %u '${.CURDIR}')" = 0 || \
+	    { echo 'build is out of date: run "make" as the owner of' \
+	    '${.CURDIR} first' >&2; exit 1; }
+.endif
 	@mkdir -p '${OUT}/${BASE}'
 	${PERL} mkcjkwide.pl '${SRC}' '${CTYPE}'
 	@echo '${KEY}' > '${KEYFILE}'
@@ -125,7 +141,7 @@ deinstall: check-dest
 	@rmdir "${DEST}/${BASE}" 2>/dev/null || true
 
 # An OS update changes C.UTF-8 but leaves the installed copy as it was.
-check-installed: ${CTYPE}
+check-installed: check-key ${CTYPE}
 	@test -f "${DEST}/${BASE}/LC_CTYPE" || \
 	    { echo "${DEST}/${BASE}/LC_CTYPE: not installed" >&2; exit 1; }
 	@cmp -s '${CTYPE}' "${DEST}/${BASE}/LC_CTYPE" || \

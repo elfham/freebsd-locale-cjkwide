@@ -90,13 +90,18 @@ make check-installed
 `freebsd-update install` の後に実行するか、定期的に実行するとよいでしょう。
 たとえば自分の crontab に次の行を足すと、古いときだけメールが届きます
 (パスはこのリポジトリの場所に合わせてください)。
+cron の既定の `PATH` には `/usr/local/bin` がなく `perl` が見つからないので、
+`PATH` の行も必要です。
 
 ```
+PATH=/usr/bin:/bin:/usr/local/bin
 0 9 * * * make -s -C /path/to/freebsd-locale-cjkwide check-installed
 ```
 
 `check-installed` は確認のために `build/` を作り直すことがあるので、
 root ではなく、リポジトリの持ち主として実行してください。
+同じ理由で、OS などの更新後は `sudo make install` の前に一般ユーザーで `make test` を実行してください。
+root が作り直そうとすると、`build/` の持ち主が変わらないよう、エラーで止まります。
 
 libX11 の更新では、登録した locale 名が消えることがあります。
 
